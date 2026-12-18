@@ -56,6 +56,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initPortfolioLightbox();
   initWhatsAppDynamicLinks();
   initNavShadow();
+  initNavToggle();
+  initChatBubble();
   initReveal();
   initCountUp();
   initProjectForm();
@@ -70,28 +72,26 @@ function initPortfolioFilters() {
 
   filterButtons.forEach(btn => {
     btn.addEventListener('click', () => {
-      // Toggle active button style
       filterButtons.forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
 
       const filterValue = btn.getAttribute('data-filter');
 
       portfolioCards.forEach(card => {
-        const cardCategory = card.getAttribute('data-category');
-        if (filterValue === 'all' || cardCategory === filterValue) {
-          card.classList.remove('is-hidden');
-          card.style.opacity = '0';
-          card.style.transform = 'scale(0.96)';
-          setTimeout(() => {
-            card.style.opacity = '1';
-            card.style.transform = 'scale(1)';
-          }, 30);
-        } else {
-          card.classList.add('is-hidden');
+        const show = filterValue === 'all' || card.getAttribute('data-category') === filterValue;
+        card.classList.toggle('is-hidden', !show);
+        if (show) {
+          card.classList.remove('card-in');
+          void card.offsetWidth; // restart the animation
+          card.classList.add('card-in');
         }
       });
     });
   });
+
+  portfolioCards.forEach(card => card.addEventListener('animationend', e => {
+    if (e.target === card) card.classList.remove('card-in');
+  }));
 }
 
 /**
@@ -108,8 +108,13 @@ function initPortfolioLightbox() {
   const modalMedia = document.getElementById('modalMedia');
   const modalWhatsAppBtn = document.getElementById('modalWhatsAppBtn');
 
-  // Open modal on card click
+  // Open modal on card click (or Enter / Space when focused)
   document.querySelectorAll('.portfolio-card').forEach(card => {
+    card.tabIndex = 0;
+    card.setAttribute('role', 'button');
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); }
+    });
     card.addEventListener('click', () => {
       const projectId = card.getAttribute('data-project');
       const data = portfolioData[projectId];
@@ -128,6 +133,7 @@ function initPortfolioLightbox() {
 
       // Show modal
       modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
       document.body.style.overflow = 'hidden';
     });
   });
@@ -135,6 +141,7 @@ function initPortfolioLightbox() {
   // Close handlers
   const closeModal = () => {
     modal.classList.remove('is-open');
+    modal.setAttribute('aria-hidden', 'true');
     document.body.style.overflow = '';
   };
 
@@ -175,7 +182,32 @@ function initNavShadow() {
   window.addEventListener('scroll', f, { passive: true });
 }
 
-/** Sections fade up once as they enter view */
+/** Phone menu: hamburger opens and closes the nav links */
+function initNavToggle() {
+  const header = document.querySelector('.site-header');
+  const btn = document.getElementById('navToggle');
+  if (!header || !btn) return;
+  const setOpen = open => {
+    header.classList.toggle('nav-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+  };
+  btn.addEventListener('click', () => setOpen(!header.classList.contains('nav-open')));
+  header.querySelectorAll('.nav-links a').forEach(a => a.addEventListener('click', () => setOpen(false)));
+  document.addEventListener('click', e => { if (!header.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setOpen(false); });
+  matchMedia('(min-width: 840px)').addEventListener('change', e => { if (e.matches) setOpen(false); });
+}
+
+/** The floating chat bubble hides while the order form is on screen, so it never covers the form */
+function initChatBubble() {
+  const bubble = document.querySelector('.floating-whatsapp');
+  const form = document.getElementById('start');
+  if (!bubble || !form || !('IntersectionObserver' in window)) return;
+  new IntersectionObserver(es => es.forEach(e => bubble.classList.toggle('is-away', e.isIntersecting)), { threshold: 0.05 }).observe(form);
+}
+
+/** Things fade up one after another as they scroll into view */
 function initReveal() {
   if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const io = new IntersectionObserver(es => es.forEach(e => {
@@ -183,12 +215,25 @@ function initReveal() {
     const t = e.target;
     t.classList.add('in');
     io.unobserve(t);
-    setTimeout(() => t.classList.remove('reveal', 'in'), 1200);
-  }), { threshold: 0.12 });
-  document.querySelectorAll('.section-head,.portfolio-card,.process-step,.cta-banner').forEach((el, i) => {
-    el.classList.add('reveal');
-    el.style.setProperty('--rd', (i % 3) * 0.08 + 's');
-    io.observe(el);
+    // clean up after the animation so hover effects work normally
+    setTimeout(() => { t.classList.remove('reveal', 'in'); t.style.removeProperty('--rd'); }, 1700);
+  }), { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+
+  // [selector, items per row, delay between items in seconds]
+  [
+    ['.section-head', 1, 0],
+    ['.portfolio-card', 3, 0.09],
+    ['.pricing-card', 3, 0.12],
+    ['.process-step', 3, 0.12],
+    ['.faq-list details', 4, 0.06],
+    ['#projectForm', 1, 0],
+    ['.cta-banner', 1, 0]
+  ].forEach(([sel, cols, step]) => {
+    document.querySelectorAll(sel).forEach((el, i) => {
+      el.classList.add('reveal');
+      el.style.setProperty('--rd', ((i % cols) * step).toFixed(2) + 's');
+      io.observe(el);
+    });
   });
 }
 
